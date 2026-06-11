@@ -76,11 +76,104 @@ jobs:
           retention-days: 30
 
   # ─────────────────────────────────────────
+  # Android Build — produces release APK
+  # ─────────────────────────────────────────
+  build-android:
+    name: Build Android App
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"
+          cache-dependency-path: "mobile/package-lock.json"
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v3
+
+      - name: Install dependencies
+        run: npm ci
+        working-directory: mobile
+
+      - name: Sync Android platform
+        run: |
+          npm run copy-assets
+          npx cap sync android
+        working-directory: mobile
+
+      - name: Build Android Release APK
+        run: ./gradlew assembleRelease
+        working-directory: mobile/android
+
+      - name: Upload Android artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: AeroNote-Android
+          path: mobile/android/app/build/outputs/apk/release/app-release-unsigned.apk
+          retention-days: 30
+
+  # ─────────────────────────────────────────
+  # iOS Build — produces unsigned IPA
+  # ─────────────────────────────────────────
+  build-ios:
+    name: Build iOS App
+    runs-on: macos-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"
+          cache-dependency-path: "mobile/package-lock.json"
+
+      - name: Install dependencies
+        run: npm ci
+        working-directory: mobile
+
+      - name: Sync iOS platform
+        run: |
+          npm run copy-assets
+          npx cap sync ios
+        working-directory: mobile
+
+      - name: Build Xcode Archive
+        run: xcodebuild -workspace App.xcworkspace -scheme App -configuration Release -sdk iphoneos -archivePath App.xcarchive archive CODE_SIGNING_ALLOWED=NO
+        working-directory: mobile/ios/App
+
+      - name: Export IPA
+        run: |
+          mkdir -p Payload
+          cp -r mobile/ios/App/App.xcarchive/Products/Applications/App.app Payload/
+          zip -r AeroNote.ipa Payload
+
+      - name: Upload iOS artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: AeroNote-iOS
+          path: AeroNote.ipa
+          retention-days: 30
+
+  # ─────────────────────────────────────────
   # On tagged releases — attach to GitHub Release
   # ─────────────────────────────────────────
   release:
     name: Attach to GitHub Release
-    needs: [build-windows, build-macos]
+    needs: [build-windows, build-macos, build-android, build-ios]
     runs-on: ubuntu-latest
     if: startsWith(github.ref, 'refs/tags/v')
 
@@ -95,6 +188,18 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           name: AeroNote-macOS
+          path: release/
+
+      - name: Download Android artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: AeroNote-Android
+          path: release/
+
+      - name: Download iOS artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: AeroNote-iOS
           path: release/
 
       - name: Create GitHub Release

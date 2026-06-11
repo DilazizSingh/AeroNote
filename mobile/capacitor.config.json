@@ -1,0 +1,8 @@
+{
+  "appId": "com.aeronote.app",
+  "appName": "AeroNote",
+  "webDir": "src",
+  "server": {
+    "androidScheme": "https"
+  }
+}

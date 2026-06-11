@@ -746,3 +746,27 @@ ipcMain.handle('clean-old-bin-files', async (event, rootPath) => {
   }
 });
 
+// Get default notes directory in the AeroNote root directory
+ipcMain.handle('get-default-notes-directory', async () => {
+  try {
+    const rootDir = app.getAppPath();
+    const notesDir = path.join(rootDir, 'notes directory');
+    if (!fs.existsSync(notesDir)) {
+      fs.mkdirSync(notesDir, { recursive: true });
+    }
+    return notesDir;
+  } catch (error) {
+    console.error('Error getting default notes directory:', error);
+    try {
+      const fallbackDir = path.join(os.homedir(), 'AeroNoteNotes');
+      if (!fs.existsSync(fallbackDir)) {
+        fs.mkdirSync(fallbackDir, { recursive: true });
+      }
+      return fallbackDir;
+    } catch (e) {
+      return '';
+    }
+  }
+});
+
+

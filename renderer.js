@@ -183,6 +183,11 @@ const btnModeScribble = document.getElementById('btn-mode-scribble');
 const scribbleContainer = document.getElementById('scribble-container');
 const scribbleCanvas = document.getElementById('scribble-canvas');
 const btnDrawPen = document.getElementById('btn-draw-pen');
+const btnFingerDraw = document.getElementById('btn-finger-draw');
+const btnPalmRejection = document.getElementById('btn-palm-rejection');
+const sliderBrushSize = document.getElementById('slider-brush-size');
+const brushSizeVal = document.getElementById('brush-size-val');
+const browserWebviewOverlay = document.getElementById('browser-webview-overlay');
 const btnDrawHighlighter = document.getElementById('btn-draw-highlighter');
 const btnDrawEraser = document.getElementById('btn-draw-eraser');
 const btnDrawUndo = document.getElementById('btn-draw-undo');
@@ -241,6 +246,19 @@ let activeHighlighterColor = 'rgba(255, 149, 0, 0.4)';
 let activeDrawWidth = 2;
 let scribbleCtx = null;
 let zoomLevel = 1.0;
+let isFingerDrawActive = false;
+let isPalmRejectionActive = true;
+
+// Touch tracking state for panning & zoom gestures
+let touchPointers = [];
+let isPanning = false;
+let isPinching = false;
+let startPinchDist = 0;
+let startZoomLevel = 1.0;
+let panStartX = 0;
+let panStartY = 0;
+let startScrollLeft = 0;
+let startScrollTop = 0;
 let currentTemplateType = 'none'; // 'none' | 'dotted' | 'square' | 'lines'
 let currentTemplateSpacing = 'normal'; // 'narrow' | 'normal' | 'wide'
 
@@ -443,18 +461,27 @@ window.addEventListener('DOMContentLoaded', async () => {
 
     // Check if we've already selected a folder before (one-time onboarding)
     const hasSelectedFolder = localStorage.getItem('aeronote-folder-selected') === 'true';
-    const savedFolder = localStorage.getItem('aeronote-library-folder');
+    let savedFolder = localStorage.getItem('aeronote-library-folder');
 
-    if (hasSelectedFolder && savedFolder && savedFolder !== 'virtual://this-pc') {
+    if (!savedFolder || savedFolder === 'virtual://this-pc') {
+      try {
+        const defaultDir = await window.api.getDefaultNotesDirectory();
+        if (defaultDir) {
+          savedFolder = defaultDir;
+          localStorage.setItem('aeronote-library-folder', defaultDir);
+          localStorage.setItem('aeronote-folder-selected', 'true');
+        }
+      } catch (e) {
+        console.error('Failed to get default notes directory:', e);
+      }
+    }
+
+    if (savedFolder && savedFolder !== 'virtual://this-pc') {
       showLandingScreen(false);
       await loadFolder(savedFolder);
       setAppMode('dashboard');
-    } else if (!hasSelectedFolder) {
-      showLandingScreen(true);
     } else {
-      showLandingScreen(false);
-      if (savedFolder) await loadFolder(savedFolder);
-      setAppMode('dashboard');
+      showLandingScreen(true);
     }
 
     // Focus the editor immediately if not in dashboard mode
@@ -1903,6 +1930,9 @@ function initBrowserResize(e, type) {
   }
 
   document.body.classList.add('resizing');
+  if (browserWebviewOverlay) {
+    browserWebviewOverlay.style.display = 'block';
+  }
   if (resizeOverlay) {
     if (type === 'left') resizeOverlay.style.cursor = 'w-resize';
     else if (type === 'top') resizeOverlay.style.cursor = 'n-resize';
@@ -1966,6 +1996,9 @@ if (browserHeader) {
     dragStartTop = topVal;
 
     document.body.classList.add('resizing'); // Prevents webview cursor capture/issues
+    if (browserWebviewOverlay) {
+      browserWebviewOverlay.style.display = 'block';
+    }
     if (resizeOverlay) resizeOverlay.style.cursor = 'move';
     e.preventDefault();
   });
@@ -2084,6 +2117,9 @@ window.addEventListener('mousemove', (e) => {
 
 // Drop/Mouseup events to persist position and apply snap state
 window.addEventListener('mouseup', () => {
+  if (browserWebviewOverlay) {
+    browserWebviewOverlay.style.display = 'none';
+  }
   if (isBrowserDragging) {
     isBrowserDragging = false;
     document.body.classList.remove('resizing');
@@ -2794,15 +2830,25 @@ function applyZoom(newZoom) {
     zoomResetBtn.textContent = `${Math.round(zoomLevel * 100)}%`;
   }
 
+  const width = 794;
+  const height = pageHeight * numPages;
+  if (scribbleCanvas) {
+    scribbleCanvas.width = Math.round(width * zoomLevel);
+    scribbleCanvas.height = Math.round(height * zoomLevel);
+    scribbleCanvas.style.width = `${width}px`;
+    scribbleCanvas.style.height = `${height}px`;
+  }
+  if (offscreenCanvas) {
+    offscreenCanvas.width = Math.round(width * zoomLevel);
+    offscreenCanvas.height = Math.round(height * zoomLevel);
+  }
+
   const wrapper = document.getElementById('scribble-canvas-wrapper');
   const holder = document.getElementById('scribble-zoom-holder');
   if (wrapper && holder) {
-    const origWidth = 794;
-    const origHeight = pageHeight * numPages;
-
     wrapper.style.transform = `scale(${zoomLevel})`;
-    holder.style.width = `${origWidth * zoomLevel}px`;
-    holder.style.height = `${origHeight * zoomLevel}px`;
+    holder.style.width = `${width * zoomLevel}px`;
+    holder.style.height = `${height * zoomLevel}px`;
   }
 
   redrawScribbleCanvas();
@@ -2822,14 +2868,20 @@ function resizeScribbleCanvas() {
   const width = 794; // Fixed A4 Width
   const height = pageHeight * numPages; // Fixed A4 height * pages
 
-  if (scribbleCanvas.width !== width || scribbleCanvas.height !== height) {
-    scribbleCanvas.width = width;
-    scribbleCanvas.height = height;
+  const targetBackingWidth = Math.round(width * zoomLevel);
+  const targetBackingHeight = Math.round(height * zoomLevel);
+
+  if (scribbleCanvas.width !== targetBackingWidth || scribbleCanvas.height !== targetBackingHeight) {
+    scribbleCanvas.width = targetBackingWidth;
+    scribbleCanvas.height = targetBackingHeight;
     if (offscreenCanvas) {
-      offscreenCanvas.width = width;
-      offscreenCanvas.height = height;
+      offscreenCanvas.width = targetBackingWidth;
+      offscreenCanvas.height = targetBackingHeight;
     }
   }
+
+  scribbleCanvas.style.width = `${width}px`;
+  scribbleCanvas.style.height = `${height}px`;
 
   const wrapper = document.getElementById('scribble-canvas-wrapper');
   const holder = document.getElementById('scribble-zoom-holder');
@@ -2846,24 +2898,30 @@ function resizeScribbleCanvas() {
 function redrawScribbleCanvas(drawGuides = true) {
   if (!scribbleCtx || !scribbleCanvas) return;
 
-  // Clear the canvas
+  // Clear the canvas using backing store size
   scribbleCtx.clearRect(0, 0, scribbleCanvas.width, scribbleCanvas.height);
 
-  // Draw background templates
-  drawScribbleTemplate(scribbleCtx, scribbleCanvas.width, scribbleCanvas.height);
+  const targetW = Math.round(794 * zoomLevel);
+  const targetH = Math.round((pageHeight * numPages) * zoomLevel);
 
   // Initialize offscreen canvas for layered drawing if needed
   if (!offscreenCanvas) {
     offscreenCanvas = document.createElement('canvas');
-    offscreenCanvas.width = scribbleCanvas.width;
-    offscreenCanvas.height = scribbleCanvas.height;
+    offscreenCanvas.width = targetW;
+    offscreenCanvas.height = targetH;
     offscreenCtx = offscreenCanvas.getContext('2d');
   }
 
-  if (offscreenCanvas.width !== scribbleCanvas.width || offscreenCanvas.height !== scribbleCanvas.height) {
-    offscreenCanvas.width = scribbleCanvas.width;
-    offscreenCanvas.height = scribbleCanvas.height;
+  if (offscreenCanvas.width !== targetW || offscreenCanvas.height !== targetH) {
+    offscreenCanvas.width = targetW;
+    offscreenCanvas.height = targetH;
   }
+
+  // Draw background templates in scaled context
+  scribbleCtx.save();
+  scribbleCtx.scale(zoomLevel, zoomLevel);
+  drawScribbleTemplate(scribbleCtx, 794, pageHeight * numPages);
+  scribbleCtx.restore();
 
   layers.forEach(layer => {
     if (!layer.visible) return;
@@ -2872,8 +2930,12 @@ function redrawScribbleCanvas(drawGuides = true) {
     const imagesInLayer = canvasImages.filter(img => img.layerId === layer.id);
     if (pathsInLayer.length === 0 && imagesInLayer.length === 0) return;
 
-    // Clear offscreen canvas for this layer
+    // Clear offscreen canvas
     offscreenCtx.clearRect(0, 0, offscreenCanvas.width, offscreenCanvas.height);
+
+    // Save and scale offscreen context
+    offscreenCtx.save();
+    offscreenCtx.scale(zoomLevel, zoomLevel);
 
     // Render images in this layer first (so strokes go over them)
     imagesInLayer.forEach(img => {
@@ -2954,24 +3016,28 @@ function redrawScribbleCanvas(drawGuides = true) {
       offscreenCtx.stroke();
     });
 
-    // Draw the finished layer onto the main canvas
+    offscreenCtx.restore();
+
+    // Draw the finished layer onto the main canvas (1:1 copy in unscaled space)
     scribbleCtx.drawImage(offscreenCanvas, 0, 0);
   });
 
   scribbleCtx.globalCompositeOperation = 'source-over';
 
-  // Draw red page guide lines (app view only, not exported to markdown image)
+  // Draw red page guide lines in scaled context
   if (drawGuides) {
+    scribbleCtx.save();
+    scribbleCtx.scale(zoomLevel, zoomLevel);
     scribbleCtx.strokeStyle = getAccentRGBA(0.4);
     scribbleCtx.lineWidth = 1.5;
     scribbleCtx.setLineDash([6, 4]);
-    for (let y = pageHeight; y < scribbleCanvas.height; y += pageHeight) {
+    for (let y = pageHeight; y < pageHeight * numPages; y += pageHeight) {
       scribbleCtx.beginPath();
       scribbleCtx.moveTo(0, y);
-      scribbleCtx.lineTo(scribbleCanvas.width, y);
+      scribbleCtx.lineTo(794, y);
       scribbleCtx.stroke();
     }
-    scribbleCtx.setLineDash([]);
+    scribbleCtx.restore();
   }
 }
 
@@ -3086,6 +3152,75 @@ function initScribbleDrawing() {
   scribbleCanvas.addEventListener('pointerdown', (e) => {
     if (e.button !== 0 && e.pointerType === 'mouse') return;
 
+    // Stylus barrel button (right click) shortcut: toggle between pen and eraser
+    if (e.pointerType === 'pen' && (e.button === 2 || e.buttons === 2)) {
+      if (activeDrawTool === 'eraser') {
+        btnDrawPen.click();
+      } else {
+        btnDrawEraser.click();
+      }
+      e.preventDefault();
+      return; // Do not draw with toggle tap
+    }
+
+    // Check pointer type for Palm Rejection & Finger Drawing
+    const isTouch = e.pointerType === 'touch';
+    if (isTouch) {
+      const existingIdx = touchPointers.findIndex(tp => tp.id === e.pointerId);
+      if (existingIdx === -1) {
+        touchPointers.push({
+          id: e.pointerId,
+          clientX: e.clientX,
+          clientY: e.clientY
+        });
+      }
+
+      if (!isFingerDrawActive || isPalmRejectionActive) {
+        try {
+          scribbleCanvas.setPointerCapture(e.pointerId);
+        } catch (err) {}
+        
+        if (touchPointers.length === 1) {
+          isPanning = true;
+          panStartX = e.clientX;
+          panStartY = e.clientY;
+          if (canvasContainerEl) {
+            startScrollLeft = canvasContainerEl.scrollLeft;
+            startScrollTop = canvasContainerEl.scrollTop;
+          }
+        } else if (touchPointers.length === 2) {
+          isPanning = false;
+          isPinching = true;
+          startPinchDist = Math.hypot(
+            touchPointers[0].clientX - touchPointers[1].clientX,
+            touchPointers[0].clientY - touchPointers[1].clientY
+          );
+          startZoomLevel = zoomLevel;
+        }
+        return; // Suppress drawing
+      } else {
+        if (touchPointers.length === 2) {
+          if (isDrawing && drawPaths.length > 0) {
+            drawPaths.pop();
+            redrawScribbleCanvas();
+          }
+          isDrawing = false;
+          isPanning = false;
+          isPinching = true;
+          startPinchDist = Math.hypot(
+            touchPointers[0].clientX - touchPointers[1].clientX,
+            touchPointers[0].clientY - touchPointers[1].clientY
+          );
+          startZoomLevel = zoomLevel;
+          
+          try {
+            scribbleCanvas.releasePointerCapture(e.pointerId);
+          } catch (err) {}
+          return;
+        }
+      }
+    }
+
     try {
       scribbleCanvas.setPointerCapture(e.pointerId);
     } catch (err) { }
@@ -3113,8 +3248,8 @@ function initScribbleDrawing() {
     }
 
     const rect = scribbleCanvas.getBoundingClientRect();
-    const x = (e.clientX - rect.left) * (scribbleCanvas.width / (rect.width || 794));
-    const y = (e.clientY - rect.top) * (scribbleCanvas.height / (rect.height || (pageHeight * numPages)));
+    const x = (e.clientX - rect.left) / zoomLevel;
+    const y = (e.clientY - rect.top) / zoomLevel;
     const pressure = (e.pressure !== undefined && e.pressure !== 0) ? e.pressure : 0.5;
 
     if (activeDrawTool === 'eraser' && eraserMode === 'stroke') {
@@ -3149,6 +3284,8 @@ function initScribbleDrawing() {
       drawPaths.push(newPath);
 
       // Live render the starting dot
+      scribbleCtx.save();
+      scribbleCtx.scale(zoomLevel, zoomLevel);
       scribbleCtx.beginPath();
       if (newPath.tool === 'eraser') {
         scribbleCtx.globalCompositeOperation = 'destination-out';
@@ -3203,10 +3340,45 @@ function initScribbleDrawing() {
         scribbleCtx.fillStyle = pathColor;
         scribbleCtx.fill();
       }
+      scribbleCtx.restore();
     }
   });
 
   scribbleCanvas.addEventListener('pointermove', (e) => {
+    const isTouch = e.pointerType === 'touch';
+    if (isTouch) {
+      const tp = touchPointers.find(p => p.id === e.pointerId);
+      if (tp) {
+        tp.clientX = e.clientX;
+        tp.clientY = e.clientY;
+      }
+
+      if (isPinching && touchPointers.length === 2) {
+        const currentDist = Math.hypot(
+          touchPointers[0].clientX - touchPointers[1].clientX,
+          touchPointers[0].clientY - touchPointers[1].clientY
+        );
+        if (startPinchDist > 0) {
+          const scale = currentDist / startPinchDist;
+          applyZoom(startZoomLevel * scale);
+        }
+        return;
+      }
+
+      if (isPanning && touchPointers.length === 1 && (!isFingerDrawActive || isPalmRejectionActive)) {
+        const dx = e.clientX - panStartX;
+        const dy = e.clientY - panStartY;
+        const container = document.querySelector('.scribble-canvas-container');
+        if (container) {
+          container.scrollLeft = startScrollLeft - dx;
+          container.scrollTop = startScrollTop - dy;
+        }
+        return;
+      }
+
+      if (isPinching) return;
+    }
+
     if (!isDrawing) return;
 
     // If eraser button is released or pressed mid-stroke
@@ -3225,8 +3397,8 @@ function initScribbleDrawing() {
     }
 
     const rect = scribbleCanvas.getBoundingClientRect();
-    const x = (e.clientX - rect.left) * (scribbleCanvas.width / (rect.width || 794));
-    const y = (e.clientY - rect.top) * (scribbleCanvas.height / (rect.height || (pageHeight * numPages)));
+    const x = (e.clientX - rect.left) / zoomLevel;
+    const y = (e.clientY - rect.top) / zoomLevel;
     const pressure = (e.pressure !== undefined && e.pressure !== 0) ? e.pressure : 0.5;
 
     if (activeDrawTool === 'eraser' && eraserMode === 'stroke') {
@@ -3262,6 +3434,8 @@ function initScribbleDrawing() {
         const p1 = points[points.length - 2];
         const p2 = points[points.length - 1];
 
+        scribbleCtx.save();
+        scribbleCtx.scale(zoomLevel, zoomLevel);
         scribbleCtx.beginPath();
         if (currentPath.tool === 'eraser') {
           scribbleCtx.globalCompositeOperation = 'destination-out';
@@ -3297,11 +3471,33 @@ function initScribbleDrawing() {
           scribbleCtx.lineTo(p2.x, p2.y);
         }
         scribbleCtx.stroke();
+        scribbleCtx.restore();
       }
     }
   });
 
   const endDrawing = (e) => {
+    if (e.pointerType === 'touch') {
+      touchPointers = touchPointers.filter(tp => tp.id !== e.pointerId);
+      
+      const wasPinching = isPinching;
+      const wasPanning = isPanning;
+      
+      if (touchPointers.length < 2) {
+        isPinching = false;
+      }
+      if (touchPointers.length === 0) {
+        isPanning = false;
+      }
+      
+      if (wasPinching || wasPanning || !isFingerDrawActive || isPalmRejectionActive) {
+        try {
+          scribbleCanvas.releasePointerCapture(e.pointerId);
+        } catch (err) {}
+        return;
+      }
+    }
+
     if (!isDrawing) return;
     isDrawing = false;
 
@@ -3387,8 +3583,23 @@ function initScribbleDrawing() {
       document.querySelectorAll('.scribble-size-btn').forEach(b => b.classList.remove('active'));
       btn.classList.add('active');
       activeDrawWidth = parseInt(btn.getAttribute('data-size'), 10);
+      if (sliderBrushSize) sliderBrushSize.value = activeDrawWidth;
+      if (brushSizeVal) brushSizeVal.textContent = `${activeDrawWidth}px`;
     });
   });
+
+  // Wire up brush size slider
+  if (sliderBrushSize) {
+    sliderBrushSize.addEventListener('input', () => {
+      const val = parseInt(sliderBrushSize.value, 10);
+      activeDrawWidth = val;
+      if (brushSizeVal) brushSizeVal.textContent = `${val}px`;
+      document.querySelectorAll('.scribble-size-btn').forEach(btn => {
+        const presetSize = parseInt(btn.getAttribute('data-size'), 10);
+        btn.classList.toggle('active', presetSize === val);
+      });
+    });
+  }
 
   // Wire up Pen tool
   btnDrawPen.addEventListener('click', () => {
@@ -3652,6 +3863,25 @@ function initScribbleDrawing() {
         dropdownScribbleTemplate.classList.add('hidden');
       }
     });
+
+    // Touch settings: Finger Drawing and Palm Rejection button wiring
+    if (btnFingerDraw) {
+      btnFingerDraw.addEventListener('click', () => {
+        isFingerDrawActive = true;
+        isPalmRejectionActive = false;
+        btnFingerDraw.classList.add('active');
+        if (btnPalmRejection) btnPalmRejection.classList.remove('active');
+      });
+    }
+
+    if (btnPalmRejection) {
+      btnPalmRejection.addEventListener('click', () => {
+        isFingerDrawActive = false;
+        isPalmRejectionActive = true;
+        btnPalmRejection.classList.add('active');
+        if (btnFingerDraw) btnFingerDraw.classList.remove('active');
+      });
+    }
   }
 }
 

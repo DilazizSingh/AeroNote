@@ -20,6 +20,7 @@ contextBridge.exposeInMainWorld('api', {
   deletePermanently: (id, rootPath) => ipcRenderer.invoke('delete-permanently', id, rootPath),
   emptyBin: (rootPath) => ipcRenderer.invoke('empty-bin', rootPath),
   cleanOldBinFiles: (rootPath) => ipcRenderer.invoke('clean-old-bin-files', rootPath),
+  getDefaultNotesDirectory: () => ipcRenderer.invoke('get-default-notes-directory'),
   window: {
     minimize: () => ipcRenderer.send('window-minimize'),
     maximize: () => ipcRenderer.send('window-maximize'),

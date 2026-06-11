@@ -491,6 +491,35 @@ window.addEventListener('DOMContentLoaded', async () => {
 
     // Initialize scribble drawing canvas and controls
     initScribbleDrawing();
+
+    // Mobile navigation click event binding
+    const mobDashboard = document.getElementById('mobile-nav-dashboard');
+    const mobText = document.getElementById('mobile-nav-text');
+    const mobScribble = document.getElementById('mobile-nav-scribble');
+
+    if (mobDashboard) {
+      mobDashboard.addEventListener('click', () => {
+        if (btnModeDashboard) btnModeDashboard.click();
+      });
+    }
+    if (mobText) {
+      mobText.addEventListener('click', () => {
+        btnModeText.click();
+      });
+    }
+    if (mobScribble) {
+      mobScribble.addEventListener('click', () => {
+        btnModeScribble.click();
+      });
+    }
+
+    // Mobile sidebar backdrop click
+    const sidebarBackdrop = document.getElementById('sidebar-backdrop');
+    if (sidebarBackdrop) {
+      sidebarBackdrop.addEventListener('click', () => {
+        toggleSidebar(false);
+      });
+    }
   } catch (error) {
     console.error('Failed to load initial content:', error);
   }
@@ -1549,17 +1578,20 @@ menuExportHtml.addEventListener('click', () => {
 let currentFolderPath = null;
 
 function toggleSidebar(open) {
+  const backdrop = document.getElementById('sidebar-backdrop');
   if (open) {
     sidebar.classList.remove('sidebar-collapsed');
     btnSidebarToggle.classList.add('active');
     const savedWidth = localStorage.getItem('aeronote-sidebar-width') || '260px';
     sidebar.style.width = savedWidth;
     localStorage.setItem('aeronote-sidebar-open', 'true');
+    if (backdrop) backdrop.classList.add('active');
   } else {
     sidebar.classList.add('sidebar-collapsed');
     btnSidebarToggle.classList.remove('active');
     sidebar.style.width = '0px';
     localStorage.setItem('aeronote-sidebar-open', 'false');
+    if (backdrop) backdrop.classList.remove('active');
   }
   if (currentMode === 'scribble') {
     resizeScribbleCanvas();
@@ -2453,6 +2485,10 @@ async function openFileByPath(filePath) {
         }
       });
 
+      // Close sidebar drawer on mobile screens upon opening a file
+      if (window.innerWidth <= 767) {
+        toggleSidebar(false);
+      }
       editor.focus();
     } else {
       console.error('Failed to open file:', result.error);
@@ -2721,6 +2757,14 @@ function setAppMode(mode) {
   btnModeText.classList.remove('active');
   btnModeScribble.classList.remove('active');
   if (btnModeDashboard) btnModeDashboard.classList.remove('active');
+
+  // Sync mobile bottom navigation items
+  const mobDashboard = document.getElementById('mobile-nav-dashboard');
+  const mobText = document.getElementById('mobile-nav-text');
+  const mobScribble = document.getElementById('mobile-nav-scribble');
+  if (mobDashboard) mobDashboard.classList.toggle('active', mode === 'dashboard');
+  if (mobText) mobText.classList.toggle('active', mode === 'text');
+  if (mobScribble) mobScribble.classList.toggle('active', mode === 'scribble');
 
   // Hide all containers
   document.querySelector('.editor-scroller').style.display = 'none';

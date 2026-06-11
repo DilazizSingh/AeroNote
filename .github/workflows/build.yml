@@ -111,9 +111,10 @@ jobs:
           npm run copy-assets
           npx cap sync android
         working-directory: mobile
-
       - name: Build Android Release APK
-        run: ./gradlew assembleRelease
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleRelease
         working-directory: mobile/android
 
       - name: Upload Android artifact

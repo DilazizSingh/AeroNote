@@ -105,9 +105,14 @@ function setSearchEngine(engineKey, refreshTab = true) {
       const oldHomes = Object.values(SEARCH_ENGINES).map(se => se.home.toLowerCase());
       if (oldHomes.includes(tab.url.toLowerCase()) || tab.url === '' || tab.url === 'about:blank') {
         const homeUrl = getSearchEngineHome();
-        tab.webview.src = homeUrl;
-        tab.url = homeUrl;
-        browserUrlInput.value = homeUrl;
+        if (window.api && window.api.isMobile) {
+          tab.url = homeUrl;
+          browserUrlInput.value = homeUrl;
+        } else {
+          tab.webview.src = homeUrl;
+          tab.url = homeUrl;
+          browserUrlInput.value = homeUrl;
+        }
       }
     }
   }
@@ -179,6 +184,7 @@ const titleSpan = document.querySelector('#titlebar .app-logo span');
 
 // Drawing DOM Elements
 const btnModeText = document.getElementById('btn-mode-text');
+const btnModeSplit = document.getElementById('btn-mode-split');
 const btnModeScribble = document.getElementById('btn-mode-scribble');
 const scribbleContainer = document.getElementById('scribble-container');
 const scribbleCanvas = document.getElementById('scribble-canvas');
@@ -193,7 +199,7 @@ const btnDrawEraser = document.getElementById('btn-draw-eraser');
 const btnDrawUndo = document.getElementById('btn-draw-undo');
 const btnDrawRedo = document.getElementById('btn-draw-redo');
 const btnDrawClear = document.getElementById('btn-draw-clear');
-const scribbleToolbar = document.querySelector('.scribble-toolbar');
+const scribbleToolbar = document.getElementById('scribble-toolbar-section');
 const normalColorsGroup = document.getElementById('normal-colors-group');
 const highlighterColorsGroup = document.getElementById('highlighter-colors-group');
 const btnDrawAddPage = document.getElementById('btn-draw-add-page');
@@ -345,7 +351,7 @@ function setupFileMode(filePath, content) {
       const savedImages = data.scribbleImages || [];
       loadCanvasImages(savedImages);
 
-      setAppMode('text');
+      setAppMode(data.mode || 'text');
       updateLayersUI();
       updateTemplateUI();
       redrawScribbleCanvas();
@@ -384,13 +390,41 @@ function setupFileMode(filePath, content) {
       currentTemplateType = templateTypeMatch ? templateTypeMatch[1] : 'none';
       currentTemplateSpacing = templateSpacingMatch ? templateSpacingMatch[1] : 'normal';
 
-      setAppMode('scribble');
+      const modeMatch = (content || '').match(/<!-- aeronote-mode: (.*) -->/);
+      const fileMode = modeMatch ? modeMatch[1] : 'scribble';
+      setAppMode(fileMode);
       updateLayersUI();
       updateTemplateUI();
       redrawScribbleCanvas();
-      // Load standard content as empty
-      isEditingPlainText = false;
-      editor.innerHTML = '';
+      
+      if (fileMode === 'split') {
+        let textPart = content || '';
+        const imgIndex = textPart.indexOf('\n\n![Handwritten Note](');
+        if (imgIndex !== -1) {
+          textPart = textPart.substring(0, imgIndex);
+        } else {
+          const imgIndex2 = textPart.indexOf('![Handwritten Note](');
+          if (imgIndex2 !== -1) {
+            textPart = textPart.substring(0, imgIndex2);
+          }
+        }
+        textPart = textPart.replace(/<!-- aeronote-vector-paths:[\s\S]*?-->/g, '')
+                           .replace(/<!-- aeronote-layers:[\s\S]*?-->/g, '')
+                           .replace(/<!-- aeronote-num-pages:[\s\S]*?-->/g, '')
+                           .replace(/<!-- aeronote-template-type:[\s\S]*?-->/g, '')
+                           .replace(/<!-- aeronote-template-spacing:[\s\S]*?-->/g, '')
+                           .replace(/<!-- aeronote-mode:[\s\S]*?-->/g, '')
+                           .trim();
+        isEditingPlainText = shouldLoadAsPlainText(filePath, textPart);
+        if (isEditingPlainText) {
+          editor.textContent = textPart;
+        } else {
+          editor.innerHTML = textPart;
+        }
+      } else {
+        isEditingPlainText = false;
+        editor.innerHTML = '';
+      }
       return;
     } catch (e) {
       console.error('Error parsing vector paths:', e);
@@ -495,6 +529,7 @@ window.addEventListener('DOMContentLoaded', async () => {
     // Mobile navigation click event binding
     const mobDashboard = document.getElementById('mobile-nav-dashboard');
     const mobText = document.getElementById('mobile-nav-text');
+    const mobSplit = document.getElementById('mobile-nav-split');
     const mobScribble = document.getElementById('mobile-nav-scribble');
 
     if (mobDashboard) {
@@ -505,6 +540,11 @@ window.addEventListener('DOMContentLoaded', async () => {
     if (mobText) {
       mobText.addEventListener('click', () => {
         btnModeText.click();
+      });
+    }
+    if (mobSplit) {
+      mobSplit.addEventListener('click', () => {
+        if (btnModeSplit) btnModeSplit.click();
       });
     }
     if (mobScribble) {
@@ -780,6 +820,7 @@ async function performSave() {
       const data = {
         type: 'aeronote',
         version: '1.0',
+        mode: currentMode,
         textContent: editor.innerHTML,
         scribblePaths: drawPaths,
         scribbleLayers: layers,
@@ -801,7 +842,11 @@ async function performSave() {
     } else {
       if (currentMode === 'scribble') {
         const base64Image = getCanvasDataURLWithoutGuides();
-        content = `![Handwritten Note](${base64Image})\n\n<!-- aeronote-vector-paths: ${JSON.stringify(drawPaths)} -->\n<!-- aeronote-layers: ${JSON.stringify(layers)} -->\n<!-- aeronote-num-pages: ${numPages} -->\n<!-- aeronote-template-type: ${currentTemplateType} -->\n<!-- aeronote-template-spacing: ${currentTemplateSpacing} -->`;
+        content = `![Handwritten Note](${base64Image})\n\n<!-- aeronote-vector-paths: ${JSON.stringify(drawPaths)}  -->\n<!-- aeronote-layers: ${JSON.stringify(layers)}  -->\n<!-- aeronote-num-pages: ${numPages}  -->\n<!-- aeronote-template-type: ${currentTemplateType}  -->\n<!-- aeronote-template-spacing: ${currentTemplateSpacing}  -->\n<!-- aeronote-mode: scribble -->`;
+      } else if (currentMode === 'split') {
+        const base64Image = getCanvasDataURLWithoutGuides();
+        const textVal = isEditingPlainText ? editor.innerText : editor.innerHTML;
+        content = `${textVal}\n\n![Handwritten Note](${base64Image})\n\n<!-- aeronote-vector-paths: ${JSON.stringify(drawPaths)}  -->\n<!-- aeronote-layers: ${JSON.stringify(layers)}  -->\n<!-- aeronote-num-pages: ${numPages}  -->\n<!-- aeronote-template-type: ${currentTemplateType}  -->\n<!-- aeronote-template-spacing: ${currentTemplateSpacing}  -->\n<!-- aeronote-mode: split -->`;
       } else {
         content = isEditingPlainText ? editor.innerText : editor.innerHTML;
       }
@@ -971,10 +1016,11 @@ menuOpenFile.addEventListener('click', async () => {
 
 function getFileContentToSave(filePath) {
   const isAeroNote = filePath && filePath.endsWith('.aeronote');
-  if (isAeroNote || (!filePath && currentMode === 'text')) {
+  if (isAeroNote || (!filePath && (currentMode === 'text' || currentMode === 'split'))) {
     const data = {
       type: 'aeronote',
       version: '1.0',
+      mode: currentMode,
       textContent: editor.innerHTML,
       scribblePaths: drawPaths,
       scribbleLayers: layers,
@@ -994,7 +1040,11 @@ function getFileContentToSave(filePath) {
   } else {
     if (currentMode === 'scribble') {
       const base64Image = getCanvasDataURLWithoutGuides();
-      return `![Handwritten Note](${base64Image})\n\n<!-- aeronote-vector-paths: ${JSON.stringify(drawPaths)} -->\n<!-- aeronote-layers: ${JSON.stringify(layers)} -->\n<!-- aeronote-num-pages: ${numPages} -->`;
+      return `![Handwritten Note](${base64Image})\n\n<!-- aeronote-vector-paths: ${JSON.stringify(drawPaths)}  -->\n<!-- aeronote-layers: ${JSON.stringify(layers)}  -->\n<!-- aeronote-num-pages: ${numPages}  -->\n<!-- aeronote-mode: scribble -->`;
+    } else if (currentMode === 'split') {
+      const base64Image = getCanvasDataURLWithoutGuides();
+      const textVal = isEditingPlainText ? editor.innerText : editor.innerHTML;
+      return `${textVal}\n\n![Handwritten Note](${base64Image})\n\n<!-- aeronote-vector-paths: ${JSON.stringify(drawPaths)}  -->\n<!-- aeronote-layers: ${JSON.stringify(layers)}  -->\n<!-- aeronote-num-pages: ${numPages}  -->\n<!-- aeronote-mode: split -->`;
     } else {
       return isEditingPlainText ? editor.innerText : editor.innerHTML;
     }
@@ -1285,6 +1335,9 @@ menuPreviewFile.addEventListener('click', () => {
   if (currentMode === 'scribble') {
     const base64Image = scribbleCanvas.toDataURL('image/png');
     previewContent.innerHTML = `<img src="${base64Image}" style="max-width: 100%; height: auto; display: block; margin: 0 auto; box-shadow: 0 4px 12px rgba(0,0,0,0.2);" />`;
+  } else if (currentMode === 'split') {
+    const base64Image = scribbleCanvas.toDataURL('image/png');
+    previewContent.innerHTML = `${editor.innerHTML}<br/><hr style="border: none; border-top: 1px solid var(--border-color); margin: 30px 0;" /><br/><img src="${base64Image}" style="max-width: 100%; height: auto; display: block; margin: 0 auto; box-shadow: 0 4px 12px rgba(0,0,0,0.2);" />`;
   } else {
     previewContent.innerHTML = editor.innerHTML;
   }
@@ -1420,9 +1473,12 @@ function getPrintFriendlyDrawing() {
 // ==========================================================================
 async function exportPdfDocument() {
   const paddingVal = currentMargin === 'narrow' ? '40px' : currentMargin === 'wide' ? '100px' : '70px';
-  const bodyContent = currentMode === 'scribble'
-    ? `<img src="${getPrintFriendlyDrawing()}" style="max-width: 100%; height: auto; display: block; margin: 0 auto;" />`
-    : editor.innerHTML;
+  let bodyContent = editor.innerHTML;
+  if (currentMode === 'scribble') {
+    bodyContent = `<img src="${getPrintFriendlyDrawing()}" style="max-width: 100%; height: auto; display: block; margin: 0 auto;" />`;
+  } else if (currentMode === 'split') {
+    bodyContent = `${editor.innerHTML}<br/><hr style="border: none; border-top: 1px solid var(--border-color); margin: 30px 0;" /><br/><img src="${getPrintFriendlyDrawing()}" style="max-width: 100%; height: auto; display: block; margin: 0 auto;" />`;
+  }
 
   const htmlContent = `
   <!DOCTYPE html>
@@ -1496,9 +1552,12 @@ async function exportPdfDocument() {
 
 async function exportHtmlDocument() {
   const paddingVal = currentMargin === 'narrow' ? '40px' : currentMargin === 'wide' ? '100px' : '70px';
-  const bodyContent = currentMode === 'scribble'
-    ? `<img src="${getPrintFriendlyDrawing()}" style="max-width: 100%; height: auto; display: block; margin: 0 auto;" />`
-    : editor.innerHTML;
+  let bodyContent = editor.innerHTML;
+  if (currentMode === 'scribble') {
+    bodyContent = `<img src="${getPrintFriendlyDrawing()}" style="max-width: 100%; height: auto; display: block; margin: 0 auto;" />`;
+  } else if (currentMode === 'split') {
+    bodyContent = `${editor.innerHTML}<br/><hr style="border: none; border-top: 1px solid var(--border-color); margin: 30px 0;" /><br/><img src="${getPrintFriendlyDrawing()}" style="max-width: 100%; height: auto; display: block; margin: 0 auto;" />`;
+  }
 
   const htmlContent = `<!DOCTYPE html>
 <html>
@@ -1593,7 +1652,7 @@ function toggleSidebar(open) {
     localStorage.setItem('aeronote-sidebar-open', 'false');
     if (backdrop) backdrop.classList.remove('active');
   }
-  if (currentMode === 'scribble') {
+  if (currentMode === 'scribble' || currentMode === 'split') {
     resizeScribbleCanvas();
   }
 }
@@ -1617,7 +1676,7 @@ window.addEventListener('mousemove', (e) => {
   if (!isResizing) return;
   const newWidth = Math.max(220, Math.min(600, e.clientX));
   sidebar.style.width = `${newWidth}px`;
-  if (currentMode === 'scribble') {
+  if (currentMode === 'scribble' || currentMode === 'split') {
     resizeScribbleCanvas();
   }
 });
@@ -1631,7 +1690,7 @@ window.addEventListener('mouseup', () => {
     if (widthVal && !sidebar.classList.contains('sidebar-collapsed')) {
       localStorage.setItem('aeronote-sidebar-width', widthVal);
     }
-    if (currentMode === 'scribble') {
+    if (currentMode === 'scribble' || currentMode === 'split') {
       resizeScribbleCanvas();
     }
   }
@@ -1668,35 +1727,94 @@ function createTabElement(tab) {
 }
 
 function createWebviewElement(tab) {
-  const wv = document.createElement('webview');
+  const isMobile = window.api && window.api.isMobile;
+  const tag = isMobile ? 'iframe' : 'webview';
+  const wv = document.createElement(tag);
   wv.style.cssText = 'width:100%;height:100%;border:none;background:var(--bg-primary);grid-area:1/1/2/2;';
   wv.style.visibility = tab.active ? 'visible' : 'hidden';
   wv.style.pointerEvents = tab.active ? 'auto' : 'none';
-  wv.setAttribute('src', tab.url || getSearchEngineHome());
-  wv.addEventListener('did-navigate', (event) => {
-    if (tab.id === activeTabId) {
-      browserUrlInput.value = event.url;
-    }
-    tab.url = event.url;
-  });
-  wv.addEventListener('did-navigate-in-page', (event) => {
-    if (tab.id === activeTabId) {
-      browserUrlInput.value = event.url;
-    }
-    tab.url = event.url;
-  });
-  wv.addEventListener('page-title-updated', (event) => {
-    tab.title = event.title;
-    const tabEl = browserTabsContainer.querySelector(`[data-tab-id="${tab.id}"] .browser-tab-title`);
-    if (tabEl) tabEl.textContent = event.title;
-  });
+  
+  if (isMobile) {
+    const landingHtml = `
+      <!DOCTYPE html>
+      <html>
+      <head>
+        <meta charset="UTF-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1.0">
+        <style>
+          body {
+            background-color: #0d0d11;
+            color: #e4e4e9;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            height: 100vh;
+            margin: 0;
+            padding: 20px;
+            text-align: center;
+            box-sizing: border-box;
+          }
+          .icon {
+            font-size: 40px;
+            margin-bottom: 12px;
+            color: #ff3344;
+          }
+          h3 {
+            margin: 0 0 8px 0;
+            font-weight: 600;
+            font-size: 16px;
+          }
+          p {
+            margin: 0;
+            font-size: 12px;
+            color: #8a8a93;
+            line-height: 1.5;
+            max-width: 280px;
+          }
+        </style>
+      </head>
+      <body>
+        <div class="icon">🧭</div>
+        <h3>Web Companion</h3>
+        <p>Enter a URL or search query in the address bar above. External websites will open in a secure browser window.</p>
+      </body>
+      </html>
+    `;
+    wv.src = 'data:text/html;charset=utf-8,' + encodeURIComponent(landingHtml);
+  } else {
+    wv.setAttribute('src', tab.url || getSearchEngineHome());
+  }
+
+  if (!isMobile) {
+    wv.addEventListener('did-navigate', (event) => {
+      if (tab.id === activeTabId) {
+        browserUrlInput.value = event.url;
+      }
+      tab.url = event.url;
+    });
+    wv.addEventListener('did-navigate-in-page', (event) => {
+      if (tab.id === activeTabId) {
+        browserUrlInput.value = event.url;
+      }
+      tab.url = event.url;
+    });
+    wv.addEventListener('page-title-updated', (event) => {
+      tab.title = event.title;
+      const tabEl = browserTabsContainer.querySelector(`[data-tab-id="${tab.id}"] .browser-tab-title`);
+      if (tabEl) tabEl.textContent = event.title;
+    });
+  }
   return wv;
 }
 
 function addTab(url) {
   if (browserTabs.length >= MAX_BROWSER_TABS) return null;
   const id = ++tabIdCounter;
-  const tab = { id, url: url || getSearchEngineHome(), title: 'New Tab', active: false };
+  const isMobile = window.api && window.api.isMobile;
+  const tabUrl = url || getSearchEngineHome();
+  const tab = { id, url: tabUrl, title: 'New Tab', active: false };
   const webview = createWebviewElement(tab);
   tab.webview = webview;
   browserViewContainer.appendChild(webview);
@@ -1705,6 +1823,11 @@ function addTab(url) {
   browserTabs.push(tab);
   switchTab(id);
   updateNewTabButton();
+  
+  if (isMobile && url && url !== getSearchEngineHome()) {
+    window.api.openInBrowserWindow(url);
+  }
+  
   return tab;
 }
 
@@ -1818,8 +1941,14 @@ browserUrlInput.addEventListener('keypress', (e) => {
           url = getSearchEngineQueryUrl(url);
         }
       }
-      const wv = getActiveWebview();
-      if (wv) wv.src = url;
+      if (window.api && window.api.isMobile) {
+        window.api.openInBrowserWindow(url);
+        const tab = browserTabs.find(t => t.id === activeTabId);
+        if (tab) tab.url = url;
+      } else {
+        const wv = getActiveWebview();
+        if (wv) wv.src = url;
+      }
     }
   }
 });
@@ -1861,7 +1990,7 @@ function updateEditorMargin() {
     editorContainer.style.marginRight = '0px';
   }
 
-  if (currentMode === 'scribble') {
+  if (currentMode === 'scribble' || currentMode === 'split') {
     resizeScribbleCanvas();
   }
 }
@@ -2750,55 +2879,83 @@ function setAppMode(mode) {
   currentMode = mode;
   
   // Update body classes for mode specific styling
-  document.body.classList.remove('mode-text', 'mode-scribble', 'mode-dashboard');
+  document.body.classList.remove('mode-text', 'mode-scribble', 'mode-split', 'mode-dashboard');
   document.body.classList.add('mode-' + mode);
   
   // Deactivate all buttons in the mode group
   btnModeText.classList.remove('active');
+  if (btnModeSplit) btnModeSplit.classList.remove('active');
   btnModeScribble.classList.remove('active');
   if (btnModeDashboard) btnModeDashboard.classList.remove('active');
 
   // Sync mobile bottom navigation items
   const mobDashboard = document.getElementById('mobile-nav-dashboard');
   const mobText = document.getElementById('mobile-nav-text');
+  const mobSplit = document.getElementById('mobile-nav-split');
   const mobScribble = document.getElementById('mobile-nav-scribble');
   if (mobDashboard) mobDashboard.classList.toggle('active', mode === 'dashboard');
   if (mobText) mobText.classList.toggle('active', mode === 'text');
+  if (mobSplit) mobSplit.classList.toggle('active', mode === 'split');
   if (mobScribble) mobScribble.classList.toggle('active', mode === 'scribble');
 
-  // Hide all containers
-  document.querySelector('.editor-scroller').style.display = 'none';
-  scribbleContainer.classList.add('scribble-hidden');
-  if (dashboardContainer) dashboardContainer.classList.add('dashboard-hidden');
+  // Toggle container split-mode styling
+  const editorContainer = document.getElementById('editor-container');
+  if (editorContainer) {
+    editorContainer.classList.toggle('split-mode', mode === 'split');
+  }
 
-  if (mode === 'scribble') {
-    btnModeScribble.classList.add('active');
+  // Toggle scribble toolbar section in unified toolbar
+  const scribbleToolbarSection = document.getElementById('scribble-toolbar-section');
+  if (scribbleToolbarSection) {
+    scribbleToolbarSection.classList.toggle('scribble-toolbar-section-hidden', mode !== 'scribble' && mode !== 'split');
+  }
 
-    // Show scribble container
+  // Hide/Show containers
+  if (mode === 'text' || mode === 'split') {
+    document.querySelector('.editor-scroller').style.display = 'flex';
+  } else {
+    document.querySelector('.editor-scroller').style.display = 'none';
+  }
+
+  if (mode === 'scribble' || mode === 'split') {
     scribbleContainer.classList.remove('scribble-hidden');
+  } else {
+    scribbleContainer.classList.add('scribble-hidden');
+  }
+
+  if (dashboardContainer) {
+    dashboardContainer.classList.toggle('dashboard-hidden', mode !== 'dashboard');
+  }
+
+  if (mode === 'scribble' || mode === 'split') {
+    if (mode === 'scribble') {
+      btnModeScribble.classList.add('active');
+    } else {
+      if (btnModeSplit) btnModeSplit.classList.add('active');
+    }
 
     // Set status
     updateMetrics('');
 
     // Trigger canvas resize to fit container
-    resizeScribbleCanvas();
+    const rect = scribbleContainer.getBoundingClientRect();
+    const containerWidth = rect.width || (mode === 'split' ? window.innerWidth / 2 : window.innerWidth);
+    if (window.api && window.api.isMobile) {
+      const fitZoom = Math.max(0.3, Math.min(1.0, (containerWidth - 32) / 794));
+      applyZoom(fitZoom);
+    } else {
+      resizeScribbleCanvas();
+    }
     updateLayersUI();
     redrawScribbleCanvas();
   } else if (mode === 'dashboard') {
     if (btnModeDashboard) btnModeDashboard.classList.add('active');
-    if (dashboardContainer) dashboardContainer.classList.remove('dashboard-hidden');
-    
     // Set status
     updateMetrics('');
-    
     // Load dashboard files and recycle bin
     loadDashboardData();
   } else {
     btnModeText.classList.add('active');
-
-    // Show text editor scroller
-    document.querySelector('.editor-scroller').style.display = 'flex';
-
     // Focus and update metrics
     updateMetrics(editor.innerText || editor.textContent || '');
     editor.focus();
@@ -3790,10 +3947,14 @@ function initScribbleDrawing() {
 
   // Keyboard Shortcuts for Scribble Mode
   window.addEventListener('keydown', (e) => {
-    if (currentMode !== 'scribble') return;
+    if (currentMode !== 'scribble' && currentMode !== 'split') return;
 
-    // Ignore keypresses if they happen inside inputs/prompts
-    if (document.activeElement.tagName === 'INPUT' || document.activeElement.tagName === 'TEXTAREA') return;
+    // Ignore keypresses if they happen inside inputs/prompts/editor
+    if (document.activeElement.tagName === 'INPUT' || 
+        document.activeElement.tagName === 'TEXTAREA' || 
+        document.activeElement === editor || 
+        editor.contains(document.activeElement) ||
+        document.activeElement.isContentEditable) return;
 
     const key = e.key.toLowerCase();
 
@@ -3934,13 +4095,17 @@ function updateModeButtonsState() {
   if (hasFile) {
     btnModeText.classList.remove('disabled');
     btnModeScribble.classList.remove('disabled');
+    if (btnModeSplit) btnModeSplit.classList.remove('disabled');
     btnModeText.removeAttribute('disabled');
     btnModeScribble.removeAttribute('disabled');
+    if (btnModeSplit) btnModeSplit.removeAttribute('disabled');
   } else {
     btnModeText.classList.add('disabled');
     btnModeScribble.classList.add('disabled');
+    if (btnModeSplit) btnModeSplit.classList.add('disabled');
     btnModeText.setAttribute('disabled', 'true');
     btnModeScribble.setAttribute('disabled', 'true');
+    if (btnModeSplit) btnModeSplit.setAttribute('disabled', 'true');
   }
 }
 
@@ -3964,6 +4129,28 @@ btnModeScribble.addEventListener('click', async () => {
   setAppMode('scribble');
   handleInput();
 });
+
+if (btnModeSplit) {
+  btnModeSplit.addEventListener('click', async () => {
+    if (!currentFilePath) {
+      appAlert('Please open or create a note before using Split mode.', 'No Note Open');
+      return;
+    }
+    if (currentMode === 'split') return;
+
+    const isLegacy = currentFilePath && !currentFilePath.endsWith('.aeronote');
+    let message = 'Would you like to switch to Split mode? Your text and drawing will remain separate and fully preserved.';
+    if (isLegacy) {
+      message = 'Warning: Switching modes on a legacy file (.md) may overwrite content. We highly recommend saving as .aeronote to preserve both text and scribble data independently. Do you want to proceed?';
+    }
+
+    const proceed = await showCustomConfirm('Switch to Split Mode', message);
+    if (!proceed) return;
+
+    setAppMode('split');
+    handleInput();
+  });
+}
 
 btnModeText.addEventListener('click', async () => {
   if (!currentFilePath) {
@@ -4005,7 +4192,7 @@ btnModeText.addEventListener('click', async () => {
 
 // Window resize listener for responsive canvas
 window.addEventListener('resize', () => {
-  if (currentMode === 'scribble') {
+  if (currentMode === 'scribble' || currentMode === 'split') {
     resizeScribbleCanvas();
   }
 });
@@ -4721,10 +4908,14 @@ document.querySelectorAll('.portal-btn').forEach(btn => {
   btn.addEventListener('click', () => {
     const url = btn.getAttribute('data-url');
     if (url) {
-      if (browserTabs.length < MAX_BROWSER_TABS) {
-        addTab(url);
+      if (window.api && window.api.isMobile) {
+        window.api.openInBrowserWindow(url);
       } else {
-        appAlert("Maximum 8 tabs allowed. Close a tab to open a new one.", "Tab Limit Reached");
+        if (browserTabs.length < MAX_BROWSER_TABS) {
+          addTab(url);
+        } else {
+          appAlert("Maximum 8 tabs allowed. Close a tab to open a new one.", "Tab Limit Reached");
+        }
       }
     }
   });
@@ -4862,7 +5053,7 @@ function applyAppTheme(theme) {
   }
   
   // Redraw canvas if in scribble mode to adapt templates and paths
-  if (currentMode === 'scribble') {
+  if (currentMode === 'scribble' || currentMode === 'split') {
     redrawScribbleCanvas();
   }
 }
@@ -5291,4 +5482,54 @@ if (statBinCountCard) {
     }
   });
 }
+
+// Mobile Swipe Gestures for Sidebar
+(function() {
+  let touchStartX = 0;
+  let touchStartY = 0;
+  let touchStartTime = 0;
+
+  window.addEventListener('touchstart', (e) => {
+    if (!(window.api && window.api.isMobile)) return;
+    if (e.touches.length > 1) return;
+
+    // In scribble mode, drawing takes priority unless the sidebar is already open
+    const isSidebarOpen = !sidebar.classList.contains('sidebar-collapsed');
+    if ((currentMode === 'scribble' || currentMode === 'split') && !isSidebarOpen) {
+      return;
+    }
+
+    touchStartX = e.touches[0].clientX;
+    touchStartY = e.touches[0].clientY;
+    touchStartTime = Date.now();
+  }, { passive: true });
+
+  window.addEventListener('touchend', (e) => {
+    if (!(window.api && window.api.isMobile)) return;
+    if (e.changedTouches.length !== 1) return;
+
+    const isSidebarOpen = !sidebar.classList.contains('sidebar-collapsed');
+    if ((currentMode === 'scribble' || currentMode === 'split') && !isSidebarOpen) {
+      return;
+    }
+
+    const touchEndX = e.changedTouches[0].clientX;
+    const touchEndY = e.changedTouches[0].clientY;
+    const diffX = touchEndX - touchStartX;
+    const diffY = touchEndY - touchStartY;
+    const elapsedTime = Date.now() - touchStartTime;
+
+    const swipeThreshold = 50; // min pixels
+    const maxVerticalDiff = 40; // ensures it's a horizontal swipe
+    const maxTime = 300; // max ms
+
+    if (Math.abs(diffX) > swipeThreshold && Math.abs(diffY) < maxVerticalDiff && elapsedTime < maxTime) {
+      if (diffX > 0 && !isSidebarOpen) {
+        toggleSidebar(true);
+      } else if (diffX < 0 && isSidebarOpen) {
+        toggleSidebar(false);
+      }
+    }
+  });
+})();
 

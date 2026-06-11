@@ -709,6 +709,16 @@ body.resizing #resize-overlay {
   user-select: none;
   transition: opacity 0.3s ease, pointer-events 0.3s ease, height 0.25s cubic-bezier(0.25, 1, 0.5, 1), border-bottom-width 0.25s;
   opacity: 1;
+  overflow-x: auto;
+  overflow-y: hidden;
+  white-space: nowrap;
+  flex-wrap: nowrap;
+  scrollbar-width: none; /* Firefox */
+  -webkit-overflow-scrolling: touch;
+}
+
+#toolbar::-webkit-scrollbar {
+  display: none; /* Safari and Chrome */
 }
 
 #toolbar.collapsed {
@@ -4563,6 +4573,13 @@ body.light-theme .dashboard-list-item-icon {
   }
 
   #editor {
+    width: 100% !important;
+    max-width: 100% !important;
+    min-height: calc(100vh - 160px) !important;
+    padding: 24px 20px !important;
+    border: none !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
     font-size: 14px !important;
     line-height: 1.6 !important;
   }
@@ -4701,4 +4718,66 @@ body.light-theme .dashboard-list-item-icon {
     right: 8px !important;
     width: 170px !important;
   }
-}
+}
+
+/* ==========================================================================
+   AeroNote Split Mode and Unified Scribble Toolbar Styles
+   ========================================================================== */
+
+#scribble-toolbar-section {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+  transition: opacity 0.25s ease;
+}
+
+#scribble-toolbar-section.scribble-toolbar-section-hidden {
+  display: none !important;
+}
+
+#scribble-toolbar-section.fade-out {
+  opacity: 0.15;
+  pointer-events: none;
+}
+
+/* Dividers for the unified scribble toolbar section */
+.toolbar-divider {
+  width: 1px;
+  height: 20px;
+  background-color: var(--border-color);
+  margin: 0 5px;
+  flex-shrink: 0;
+  display: none;
+}
+
+body.mode-scribble #scribble-divider-start,
+body.mode-scribble #scribble-divider-end,
+body.mode-split #scribble-divider-start,
+body.mode-split #scribble-divider-end {
+  display: block;
+}
+
+/* Split View side-by-side mode */
+#editor-container.split-mode {
+  flex-direction: row !important;
+}
+
+#editor-container.split-mode .editor-scroller {
+  flex: 1 1 50% !important;
+  width: 50% !important;
+  border-right: 1px solid var(--border-color);
+  display: flex !important;
+}
+
+#editor-container.split-mode #scribble-container {
+  position: relative !important;
+  left: auto !important;
+  top: auto !important;
+  width: 50% !important;
+  height: 100% !important;
+  flex: 1 1 50% !important;
+  z-index: 5;
+  display: flex !important;
+}
+

@@ -709,12 +709,6 @@ body.resizing #resize-overlay {
   user-select: none;
   transition: opacity 0.3s ease, pointer-events 0.3s ease, height 0.25s cubic-bezier(0.25, 1, 0.5, 1), border-bottom-width 0.25s;
   opacity: 1;
-  overflow-x: auto;
-  overflow-y: hidden;
-  white-space: nowrap;
-  flex-wrap: nowrap;
-  scrollbar-width: none; /* Firefox */
-  -webkit-overflow-scrolling: touch;
 }
 
 #toolbar::-webkit-scrollbar {
@@ -1446,6 +1440,8 @@ body.resizing #resize-overlay {
   right: 20px;
   width: 380px;
   height: 480px;
+  min-width: 300px;
+  max-width: calc(100vw - 40px);
   background-color: var(--bg-sidebar);
   border: 1px solid var(--border-color);
   border-radius: 12px;
@@ -1641,6 +1637,11 @@ body.resizing #resize-overlay {
   text-transform: uppercase;
   letter-spacing: 0.05em;
   color: var(--text-muted);
+  flex-shrink: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .browser-header-actions button {
@@ -2859,6 +2860,7 @@ body.resizing #resize-overlay {
   z-index: 5 !important;
   flex-shrink: 0;
   width: var(--browser-split-width, 380px);
+  max-width: calc(100vw - 50px);
 
   /* FIX STACK: Forces internal layout structure to clip cleanly */
   display: flex !important;
@@ -3127,6 +3129,7 @@ body.resizing #resize-overlay {
   display: flex !important;
   align-items: center !important;
   gap: 6px !important;
+  flex-shrink: 0;
 }
 
 /* Study Tools Sidebar inside Browser */
@@ -4297,6 +4300,11 @@ body.light-theme .dashboard-list-item-icon {
   color: var(--text-muted);
 }
 
+/* Hide mobile nav bar on desktop */
+#mobile-nav-bar {
+  display: none;
+}
+
 /* ==========================================================================
    MOBILE INTERFACE OPTIMIZATIONS (Screen Widths <= 767px)
    ========================================================================== */
@@ -4751,23 +4759,28 @@ body.light-theme .dashboard-list-item-icon {
   display: none;
 }
 
-body.mode-scribble #scribble-divider-start,
-body.mode-scribble #scribble-divider-end,
-body.mode-split #scribble-divider-start,
-body.mode-split #scribble-divider-end {
-  display: block;
-}
-
 /* Split View side-by-side mode */
 #editor-container.split-mode {
   flex-direction: row !important;
+  overflow: hidden !important;
+  flex-wrap: nowrap !important;
+}
+
+#editor-container.split-mode.split-reverse {
+  flex-direction: row-reverse !important;
 }
 
 #editor-container.split-mode .editor-scroller {
   flex: 1 1 50% !important;
   width: 50% !important;
+  max-width: 50% !important;
   border-right: 1px solid var(--border-color);
   display: flex !important;
+}
+
+#editor-container.split-mode.split-reverse .editor-scroller {
+  border-right: none;
+  border-left: 1px solid var(--border-color);
 }
 
 #editor-container.split-mode #scribble-container {
@@ -4775,9 +4788,44 @@ body.mode-split #scribble-divider-end {
   left: auto !important;
   top: auto !important;
   width: 50% !important;
+  max-width: 50% !important;
   height: 100% !important;
   flex: 1 1 50% !important;
   z-index: 5;
   display: flex !important;
+  flex-direction: column !important;
+}
+
+/* Embedded Scribble Toolbar */
+#scribble-toolbar-wrapper {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  width: 100%;
+  border-bottom: 1px solid var(--border-color);
+  background-color: var(--bg-primary);
+  padding: 8px 12px;
+  box-sizing: border-box;
+}
+
+#scribble-toolbar-wrapper #scribble-toolbar-section {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+}
+
+/* Ensure the zoom holder is scrollable */
+#scribble-zoom-holder {
+  overflow: auto !important; /* Allow both horizontal and vertical scrolling when zoomed */
+  flex: 1;
+}
+
+#scribble-canvas-wrapper {
+  display: block;
+  min-width: 100%;
+  min-height: 100%;
 }
 

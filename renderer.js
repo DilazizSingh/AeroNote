@@ -162,6 +162,7 @@ const menuSaveFile = document.getElementById('menu-save-file');
 const menuSaveAsFile = document.getElementById('menu-save-as-file');
 const menuExportHtml = document.getElementById('menu-export-html');
 const menuExportPdf = document.getElementById('menu-export-pdf');
+const menuExportMd = document.getElementById('menu-export-md');
 
 // Layout Options
 const inputWatermark = document.getElementById('input-watermark');
@@ -177,6 +178,7 @@ const previewWatermarkOverlay = document.getElementById('preview-watermark-overl
 const previewContent = document.getElementById('preview-content');
 const btnPreviewExportPdf = document.getElementById('btn-preview-export-pdf');
 const btnPreviewExportHtml = document.getElementById('btn-preview-export-html');
+const btnPreviewExportMd = document.getElementById('btn-preview-export-md');
 const btnPreviewClose = document.getElementById('btn-preview-close');
 
 // Titlebar Title
@@ -913,7 +915,35 @@ function handleInput() {
 }
 
 // Event listener for editor inputs
-editor.addEventListener('input', handleInput);
+if (editor) {
+  editor.addEventListener('input', handleInput);
+  editor.addEventListener('click', (e) => {
+    const link = e.target.closest('a');
+    if (link && link.href) {
+      e.preventDefault();
+      // Ensure browser is visible
+      if (floatingBrowser.classList.contains('browser-hidden')) {
+        toggleBrowser(true);
+      }
+      
+      const activeTabEl = document.querySelector('.browser-tab.active');
+      const activeTabId = activeTabEl ? activeTabEl.getAttribute('data-tab-id') : null;
+      const tabData = activeTabId ? browserTabsData[activeTabId] : null;
+      
+      if (tabData && tabData.webview) {
+        if (typeof tabData.webview.loadURL === 'function') {
+          tabData.webview.loadURL(link.href);
+        } else {
+          tabData.webview.src = link.href;
+        }
+        tabData.url = link.href;
+        if (browserUrlInput) browserUrlInput.value = link.href;
+      } else {
+        createNewBrowserTab(link.href);
+      }
+    }
+  });
+}
 
 // ==========================================================================
 // Toolbar Dropdown Toggle Logic
@@ -1620,8 +1650,99 @@ async function exportHtmlDocument() {
   }
 }
 
+function htmlToMarkdown(html) {
+  let md = html;
+  
+  // Replace divs/paragraphs/brs with newlines
+  md = md.replace(/<div[^>]*>/gi, '\n');
+  md = md.replace(/<\/div>/gi, '');
+  md = md.replace(/<p[^>]*>/gi, '\n\n');
+  md = md.replace(/<\/p>/gi, '');
+  md = md.replace(/<br\s*[\/]?>/gi, '\n');
+  
+  // Headings
+  md = md.replace(/<h1[^>]*>(.*?)<\/h1>/gi, '\n# $1\n');
+  md = md.replace(/<h2[^>]*>(.*?)<\/h2>/gi, '\n## $1\n');
+  md = md.replace(/<h3[^>]*>(.*?)<\/h3>/gi, '\n### $1\n');
+  
+  // Formatting
+  md = md.replace(/<b[^>]*>(.*?)<\/b>/gi, '**$1**');
+  md = md.replace(/<strong[^>]*>(.*?)<\/strong>/gi, '**$1**');
+  md = md.replace(/<i[^>]*>(.*?)<\/i>/gi, '*$1*');
+  md = md.replace(/<em[^>]*>(.*?)<\/em>/gi, '*$1*');
+  md = md.replace(/<u[^>]*>(.*?)<\/u>/gi, '__$1__');
+  md = md.replace(/<strike[^>]*>(.*?)<\/strike>/gi, '~~$1~~');
+  
+  // Links
+  md = md.replace(/<a[^>]*href="([^"]+)"[^>]*>(.*?)<\/a>/gi, '[$2]($1)');
+  
+  // Code block
+  md = md.replace(/<pre><code[^>]*>(.*?)<\/code><\/pre>/gi, (match, p1) => {
+    const code = p1.replace(/<br\s*[\/]?>/gi, '\n').replace(/<[^>]+>/g, '');
+    return `\n\`\`\`\n${code}\n\`\`\`\n`;
+  });
+  
+  // Tables
+  md = md.replace(/<table[^>]*>(.*?)<\/table>/gi, (match, tableContent) => {
+    let tableMd = '\n';
+    let isFirstRow = true;
+    const rows = tableContent.match(/<tr[^>]*>(.*?)<\/tr>/gi);
+    if (rows) {
+      rows.forEach(row => {
+        let cols = row.match(/<td[^>]*>(.*?)<\/td>/gi);
+        if (!cols) cols = row.match(/<th[^>]*>(.*?)<\/th>/gi);
+        if (cols) {
+          tableMd += '| ' + cols.map(c => c.replace(/<[^>]+>/g, '').trim()).join(' | ') + ' |\n';
+          if (isFirstRow) {
+            tableMd += '|' + cols.map(() => '---').join('|') + '|\n';
+            isFirstRow = false;
+          }
+        }
+      });
+    }
+    return tableMd;
+  });
+
+  // Strip remaining HTML tags
+  md = md.replace(/<[^>]+>/g, '');
+  
+  // Decode HTML entities
+  md = md.replace(/&nbsp;/g, ' ');
+  md = md.replace(/&lt;/g, '<');
+  md = md.replace(/&gt;/g, '>');
+  md = md.replace(/&amp;/g, '&');
+  
+  return md.trim();
+}
+
+async function exportMarkdownDocument() {
+  const content = editor.innerHTML;
+  const mdContent = htmlToMarkdown(content);
+
+  try {
+    saveStatusEl.textContent = 'Exporting Markdown...';
+    const result = await window.api.saveFileDialog(mdContent, 'document.md');
+    if (result && result.filePath) {
+      saveStatusEl.textContent = 'Markdown Exported';
+      saveStatusEl.className = 'saved';
+      setTimeout(() => {
+        saveStatusEl.textContent = 'Ready';
+        saveStatusEl.className = '';
+      }, 3000);
+    } else {
+      saveStatusEl.textContent = 'Export Canceled';
+      saveStatusEl.className = '';
+    }
+  } catch (error) {
+    console.error('Failed to export MD:', error);
+    saveStatusEl.textContent = 'Export Error';
+    saveStatusEl.className = '';
+  }
+}
+
 btnPreviewExportPdf.addEventListener('click', exportPdfDocument);
 btnPreviewExportHtml.addEventListener('click', exportHtmlDocument);
+btnPreviewExportMd.addEventListener('click', exportMarkdownDocument);
 menuExportPdf.addEventListener('click', () => {
   closeAllDropdowns();
   exportPdfDocument();
@@ -1629,6 +1750,10 @@ menuExportPdf.addEventListener('click', () => {
 menuExportHtml.addEventListener('click', () => {
   closeAllDropdowns();
   exportHtmlDocument();
+});
+menuExportMd.addEventListener('click', () => {
+  closeAllDropdowns();
+  exportMarkdownDocument();
 });
 
 // ==========================================================================
@@ -1956,6 +2081,9 @@ browserUrlInput.addEventListener('keypress', (e) => {
 // Browser Toggle Button in Toolbar
 btnBrowserToggle.addEventListener('click', (e) => {
   e.stopPropagation();
+  if (currentMode === 'split') {
+    appAlert('You cannot snap the Web Companion while in Split mode.', 'Notice');
+  }
   toggleBrowser();
 });
 
@@ -2252,8 +2380,8 @@ window.addEventListener('mousemove', (e) => {
     const isSnapped = floatingBrowser.classList.contains('snapped');
 
     if (isSnapped) {
-      // Snapped to right side: resizing only changes width leftwards up to half screen width
-      const maxWidth = window.innerWidth / 2;
+      // Snapped to right side: resizing only changes width leftwards up to window width minus 100px
+      const maxWidth = window.innerWidth - 100;
       const newWidth = Math.max(300, Math.min(maxWidth, startWidth + deltaX));
       floatingBrowser.style.width = `${newWidth}px`;
       updateEditorMargin(); // Update layout margins in real-time as width changes
@@ -2904,6 +3032,12 @@ function setAppMode(mode) {
     editorContainer.classList.toggle('split-mode', mode === 'split');
   }
 
+  // Toggle alignment switch button visibility
+  const btnSplitAlign = document.getElementById('btn-split-align');
+  if (btnSplitAlign) {
+    btnSplitAlign.style.display = (mode === 'split') ? 'flex' : 'none';
+  }
+
   // Toggle scribble toolbar section in unified toolbar
   const scribbleToolbarSection = document.getElementById('scribble-toolbar-section');
   if (scribbleToolbarSection) {
@@ -3048,8 +3182,12 @@ function applyZoom(newZoom) {
   const holder = document.getElementById('scribble-zoom-holder');
   if (wrapper && holder) {
     wrapper.style.transform = `scale(${zoomLevel})`;
-    holder.style.width = `${width * zoomLevel}px`;
-    holder.style.height = `${height * zoomLevel}px`;
+    wrapper.style.transformOrigin = 'top left';
+    wrapper.style.marginBottom = `${height * (zoomLevel - 1)}px`;
+    wrapper.style.marginRight = `${width * (zoomLevel - 1)}px`;
+    
+    holder.style.width = '100%';
+    holder.style.height = '100%';
   }
 
   redrawScribbleCanvas();
@@ -4152,6 +4290,16 @@ if (btnModeSplit) {
   });
 }
 
+const btnSplitAlign = document.getElementById('btn-split-align');
+if (btnSplitAlign) {
+  btnSplitAlign.addEventListener('click', () => {
+    const editorContainer = document.getElementById('editor-container');
+    if (editorContainer) {
+      editorContainer.classList.toggle('split-reverse');
+    }
+  });
+}
+
 btnModeText.addEventListener('click', async () => {
   if (!currentFilePath) {
     appAlert('Please open or create a note before using Text mode.', 'No Note Open');
@@ -4326,7 +4474,7 @@ window.addEventListener('mousemove', (e) => {
   const delta = currentPanelOrder === 'browser-left'
     ? e.clientX - dividerStartX
     : dividerStartX - e.clientX;
-  const maxWidth = window.innerWidth / 2;
+  const maxWidth = window.innerWidth - 100;
   const newWidth = Math.max(280, Math.min(maxWidth, dividerStartWidth + delta));
   splitViewWidth = newWidth;
   mainContainer.style.setProperty('--browser-split-width', `${newWidth}px`);
@@ -4380,6 +4528,7 @@ const menuFormatBold = document.getElementById('menu-format-bold');
 const menuFormatItalic = document.getElementById('menu-format-italic');
 const menuFormatUnderline = document.getElementById('menu-format-underline');
 const menuFormatStrike = document.getElementById('menu-format-strike');
+const menuFormatLink = document.getElementById('menu-format-link');
 const menuFormatTable2x2 = document.getElementById('menu-format-table-2x2');
 const menuFormatTable3x3 = document.getElementById('menu-format-table-3x3');
 const menuFormatTable4x4 = document.getElementById('menu-format-table-4x4');
@@ -4405,6 +4554,22 @@ if (menuFormatBold) menuFormatBold.addEventListener('click', () => formatInline(
 if (menuFormatItalic) menuFormatItalic.addEventListener('click', () => formatInline('italic'));
 if (menuFormatUnderline) menuFormatUnderline.addEventListener('click', () => formatInline('underline'));
 if (menuFormatStrike) menuFormatStrike.addEventListener('click', () => formatInline('strikeThrough'));
+
+if (menuFormatLink) {
+  menuFormatLink.addEventListener('click', () => {
+    const url = prompt('Enter link URL (e.g. https://wikipedia.org):', 'https://');
+    if (url) {
+      document.execCommand('createLink', false, url);
+      // Make all links visually distinct and clickable
+      const links = editor.querySelectorAll('a');
+      links.forEach(a => {
+        a.title = "Click to open in Web Companion";
+        a.style.cursor = "pointer";
+      });
+    }
+    closeAllDropdowns();
+  });
+}
 
 function insertTable(rows, cols) {
   let tableHTML = '<table style="width: 100%; border-collapse: collapse; margin: 16px 0; border: 1px solid rgba(255,255,255,0.08);">';

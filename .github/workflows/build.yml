@@ -22,18 +22,21 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: "24"
+          node-version: "20"
           cache: "npm"
 
       - name: Install dependencies
         run: npm ci
 
       - name: Build Windows installer
-        uses: nick-invision/retry@v3
-        with:
-          timeout_minutes: 15
-          max_attempts: 3
-          command: npm run dist:win
+        shell: bash
+        run: |
+          for i in 1 2 3 4 5; do
+            npm run dist:win && exit 0
+            echo "Build failed. Retrying in 15 seconds..."
+            sleep 15
+          done
+          exit 1
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
@@ -58,14 +61,20 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: "24"
+          node-version: "20"
           cache: "npm"
 
       - name: Install dependencies
         run: npm ci
 
       - name: Build macOS DMG
-        run: npm run dist:mac
+        run: |
+          for i in 1 2 3 4 5; do
+            npm run dist:mac && exit 0
+            echo "Build failed. Retrying in 15 seconds..."
+            sleep 15
+          done
+          exit 1
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           # Code signing is skipped (no Apple Developer account required).
@@ -99,7 +108,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: "24"
+          node-version: "20"
           cache: "npm"
           cache-dependency-path: "mobile/package-lock.json"
 
@@ -142,7 +151,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: "24"
+          node-version: "20"
           cache: "npm"
           cache-dependency-path: "mobile/package-lock.json"
 
